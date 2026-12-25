@@ -36,6 +36,7 @@ nav button{border-color:#0000;color:var(--mut)}nav button:hover{color:var(--fg);
 #odo .cents{color:#f4f1ea73}
 .rate{font-size:20px;color:var(--mut)}
 .rate b{font:350 clamp(40px,5vw,68px)/1.1 var(--num);color:var(--hot);font-variant-numeric:tabular-nums;margin-right:.1em}
+#unread{color:var(--hot);font-size:14px;margin-top:10px}
 .paused .rate b{color:var(--mut)}
 .back{border-color:#ffc21a66;color:var(--hot)}.back:hover{border-color:var(--hot);background:#ffc21a14}
 .meter .back{margin-bottom:12px}

@@ -485,6 +485,8 @@ function tick(scan) {
       if (replaying) return 0;
       const l = await api('/api/live' + (scan ? '?scan=1' : ''));
       running = l.cabs;
+      $('unread').hidden = !l.unread;
+      $('unread').textContent = `${plural(l.unread, 'log file')} can't be read, so this total is too low. A tool may have changed its format: check for a new version of Meterhead.`;
       live.read = Date.now();
       status(S.settings.live ? 'live' : 'paused');
       if (!D || l.version !== D.version) {

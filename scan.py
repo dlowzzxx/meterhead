@@ -8,7 +8,7 @@ Every source yields events:
    output, reasoning, calls, flags, searches, reported_cost)
 `input` never includes cached tokens; `output` always includes reasoning.
 """
-import glob, hashlib, json, os, sqlite3, time
+import glob, hashlib, json, os, re, sqlite3, time
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -95,7 +95,21 @@ def loads(l):
         return None
 
 
+# Quick looks at a raw line, so only useful ones are parsed. They accept any spacing and any field
+# order. Text inside a message can't match by accident: its quotes are escaped.
+def has_type(*names):
+    return re.compile(rb'"type"\s*:\s*"(' + '|'.join(names).encode() + rb')"')
+
+
+TOKENS = re.compile(rb'"(?:input|output)_?tokens"\s*:\s*[1-9]', re.I)
+UNREAD = 8      # this many lines with token counts in a row, none of them understood: the format has changed
+
+
 # ---------------------------------------------------------------- Claude Code
+
+CLAUDE_LINE = has_type('assistant', 'user', 'custom-title', 'ai-title')
+
+
 
 def _agent(o, name):
     root = o.get('sessionId') or name
@@ -104,31 +118,32 @@ def _agent(o, name):
 
 def claude(path, off, st):
     ev, th, over = {}, {}, {}       # over: has this agent finished its turn?
+    odd = (st or {}).get('odd', 0)
     name = os.path.basename(path)[:-6]
     for l, off in lines(path, off):
-        if b'"custom-title"' in l[:60] or b'"ai-title"' in l[:60]:
-            o = loads(l)
-            if o and o.get('sessionId'):
+        odd += bool(TOKENS.search(l))
+        o = loads(l) if CLAUDE_LINE.search(l) else None
+        if not isinstance(o, dict):
+            continue
+        if o.get('type') in ('custom-title', 'ai-title'):
+            if o.get('sessionId'):
                 t = o.get('customTitle') or o.get('aiTitle')
                 th[o['sessionId']] = (o['sessionId'], 0, th.get(o['sessionId'], (0, 0, None))[2], t)
             continue
-        if b'"type":"user"' in l:
-            o = loads(l)
-            if o and o.get('type') == 'user' and not o.get('isMeta'):
+        if o.get('type') == 'user':
+            if not o.get('isMeta'):
                 c = (o.get('message') or {}).get('content')
                 c = c if isinstance(c, str) else next((p.get('text') or '' for p in c or [] if p.get('type') == 'text'), '')
                 if not c.startswith(('<command-', '<local-command')):
                     over[_agent(o, name)] = c.startswith('[Request interrupted')
             continue
-        if b'"usage":{' not in l or b'"type":"assistant"' not in l:
-            continue
-        o = loads(l)
-        if not o or o.get('type') != 'assistant':
+        if o.get('type') != 'assistant':
             continue
         m = o.get('message') or {}
         u, mid = m.get('usage'), m.get('id')
         if not u or not mid or m.get('model') in (None, '<synthetic>'):
             continue
+        odd = 0
         root = o.get('sessionId') or name
         sub = bool(o.get('isSidechain') or o.get('agentId'))
         ext = _agent(o, name)
@@ -148,10 +163,14 @@ def claude(path, off, st):
                 old[k] = max(old[k], row[k])
         else:
             ev[mid] = row
-    return list(ev.values()), th, off, {'over': over} if over else st
+    return list(ev.values()), th, off, {'over': over, 'odd': odd}
 
 
 # ---------------------------------------------------------------------- Codex
+
+CODEX_LINE = has_type('session_meta', 'turn_context', 'token_usage_record', 'token_count', 'task_started', 'task_complete',
+                      'turn_aborted')
+
 
 def codex(path, off, st):
     """New logs carry `token_usage_record` with a unique response id. Older ones only
@@ -160,11 +179,20 @@ def codex(path, off, st):
     ev, th = [], {}
     st = st or {'id': None, 'root': None, 'model': 'unknown', 'first': None, 'rec': False}
     for l, off in lines(path, off):
-        h = l[:260]
-        if b'"session_meta"' in h:
+        found = CODEX_LINE.search(l)
+        if found and st['rec'] and found[1] == b'token_count':
+            continue                # repeats what the usage records already said
+        st['odd'] = st.get('odd', 0) + bool(TOKENS.search(l))
+        if not found:
+            continue
+        o = loads(l)
+        p = o.get('payload') if isinstance(o, dict) else None
+        if not isinstance(p, dict):
+            continue
+        kind = p.get('type') if o.get('type') == 'event_msg' else o.get('type')
+        if kind == 'session_meta':
             if st['id']:
                 continue            # later metas are copied from the parent session
-            p = (loads(l) or {}).get('payload') or {}
             src = p.get('source')
             sub = (src or {}).get('subagent') if isinstance(src, dict) else None
             spawn = sub.get('thread_spawn') if isinstance(sub, dict) else None
@@ -172,24 +200,22 @@ def codex(path, off, st):
             st['root'] = (p.get('session_id') or p.get('parent_thread_id')
                           or (spawn or {}).get('parent_thread_id') or p.get('id'))
             th[st['id']] = (st['root'], int(bool(sub)), p.get('cwd'), None)
-        elif b'"event_msg"' in h and st['id'] and (b'"task_started"' in h or b'"task_complete"' in h or b'"turn_aborted"' in h):
-            st['over'] = {st['id']: b'"task_started"' not in h}
-        elif b'"turn_context"' in h:
-            p = (loads(l) or {}).get('payload') or {}
+        elif kind in ('task_started', 'task_complete', 'turn_aborted') and st['id']:
+            st['over'] = {st['id']: kind != 'task_started'}
+        elif kind == 'turn_context':
             st['model'] = p.get('model') or st['model']
             st['first'] = st['first'] or p.get('model')
             st['effort'] = p.get('effort')
-        elif b'"token_usage_record"' in h:
-            o = loads(l)
-            if not o or not st['id']:
+        elif kind == 'token_usage_record':
+            if not st['id']:
                 continue
-            p, st['rec'] = o['payload'], True
+            st['rec'] = True
             u = p.get('usage')
             if u:
+                st['odd'] = 0
                 ev.append(_codex_row(key('codex', p.get('response_id')), o, st, u))
-        elif b'"token_count"' in h and not st['rec']:
-            o = loads(l)
-            info = o and (o.get('payload') or {}).get('info')
+        elif kind == 'token_count' and not st['rec']:
+            info = p.get('info')
             if not info or not st['id']:
                 continue
             a, u = info.get('total_token_usage') or {}, info.get('last_token_usage') or {}
@@ -197,6 +223,7 @@ def codex(path, off, st):
                 continue
             k = key('codex-total', a.get('input_tokens'), a.get('output_tokens'), u.get('input_tokens'),
                     u.get('cached_input_tokens'), u.get('output_tokens'))
+            st['odd'] = 0
             ev.append(_codex_row(k, o, st, u))
     for e in ev:                    # calls logged before the first model name in the file
         if e[3] == 'unknown':
@@ -219,7 +246,7 @@ def grok(path, off, st):
     sid = os.path.basename(folder)
     st = st or {'missing': 0}
     for l, off in lines(path, off):
-        if b'"turn_completed"' not in l:
+        if b'turn_completed' not in l:
             continue
         o = loads(l)
         u = ((o or {}).get('params') or {}).get('update') or {}
@@ -233,7 +260,7 @@ def grok(path, off, st):
             ev.append([key('grok', sid, u.get('prompt_id'), model), int(o['timestamp']), sid, model,
                        max((a.get('inputTokens') or 0) - c, 0), c, 0, 0, a.get('outputTokens') or 0,
                        a.get('reasoningTokens') or 0, a.get('modelCalls') or 1, 0, 0,
-                       tick / 1e10 if tick else None])
+                       tick / 1e10 if tick is not None else None])
     try:
         with open(os.path.join(folder, 'summary.json'), encoding='utf8') as f:
             s = json.load(f)

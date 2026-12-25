@@ -94,10 +94,10 @@ class Meter:
             c[0] += n; c[1] += i; c[2] += cr; c[3] += cw + cw1; c[4] += o; c[5] += r
             if rate[m]:
                 p = prices.cost(rate[m], i, cr, cw, cw1, o, n, x, w)
-                f = v / (sum(p[:4]) or 1) if v else 1        # the tool's own cost figure wins
+                f = v / (sum(p[:4]) or 1) if v is not None else 1        # the tool's own cost figure wins
                 c[6] += p[0] * f; c[7] += p[1] * f; c[8] += p[2] * f; c[9] += p[3] * f; c[10] += p[4] * f
-            elif v:
-                c[9] += v
+            else:
+                c[9] += v or 0
             slots.setdefault((t // SLOT, tool[th]), set()).add(th)
         return ([[*k[:3], *c[:6], *(round(z, 5) for z in c[6:]), k[3]] for k, c in cube.items()],
                 [[s, t, len(a)] for (s, t), a in slots.items()])
@@ -132,7 +132,7 @@ class Meter:
                 rows, slots = self.rows(self.cut)
                 rows, slots, part = self.base[0] + rows, self.base[1] + slots, False
             used = {r[1] for r in rows}
-            case = {}                # "OSS" and "oss" are the same Windows folder
+            case, same = {}, str.lower if os.name == 'nt' else str     # "OSS" and "oss" are one folder on Windows only
             roots = self.roots()[0]
             agents = {}
             for r in roots.values():
@@ -143,7 +143,7 @@ class Meter:
                 models[i] = [n, as_, rate[:4] if rate else None]
             return {'version': self.version, 'cut': self.cut // 3600 if part else 0, 'rows': rows, 'slots': slots,
                     'models': models, 'pricesDate': self.prices.date,
-                    'threads': {i: [t, case.setdefault(folder(c).lower(), folder(c)), ti, agents[i]] for i, t, c, ti in
+                    'threads': {i: [t, case.setdefault(same(folder(c)), folder(c)), ti, agents[i]] for i, t, c, ti in
                                 self.db.execute('SELECT id,tool,cwd,title FROM thread') if i in used}}
 
     def live(self, scan_now):
@@ -158,7 +158,7 @@ class Meter:
                     'SELECT t,th,m,i,cr,cw,cw1,o,n,x,w,v FROM event WHERE t>=?', (now - SLOT,)):
                 c = cabs.setdefault(roots[th], {'id': roots[th], 'tool': tool[th], 'cost': 0, 'tokens': 0, 'last': 0,
                                                 'agents': set(), 'model': m})
-                c['cost'] += v or (sum(prices.cost(rate[m], i, cr, cw, cw1, o, n, x, w)[:4]) if rate[m] else 0)
+                c['cost'] += v if v is not None else sum(prices.cost(rate[m], i, cr, cw, cw1, o, n, x, w)[:4]) if rate[m] else 0
                 c['tokens'] += i + cr + cw + cw1 + o
                 c['agents'].add(th)
                 if t >= c['last']:
@@ -176,7 +176,10 @@ class Meter:
                 c['perHour'] = c['cost'] * 3600 / SLOT
                 cwd, title = self.db.execute('SELECT cwd,title FROM thread WHERE id=?', (c['id'],)).fetchone()
                 c['project'], c['title'] = folder(cwd), title
-            return {'version': self.version, 'cabs': sorted(cabs.values(), key=lambda c: -c['cost']), 'now': now}
+            unread = self.db.execute("SELECT COUNT(*) FROM file WHERE json_extract(state,'$.odd')>=?", (scan.UNREAD,)).fetchone()[0]
+            errors = self.db.execute("SELECT v FROM note WHERE k='errors'").fetchone()
+            unread += len(json.loads(errors[0])) if errors else 0
+            return {'version': self.version, 'unread': unread, 'cabs': sorted(cabs.values(), key=lambda c: -c['cost']), 'now': now}
 
     def whatif(self, model, recent=False):
         """Every row's cost had `model` handled the same tokens. Same order as rows() keys."""
