@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meterhead</title>
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="stage">
+  <canvas id="road" aria-hidden="true"></canvas>
+  <nav>
+    <strong class="brand">Meterhead</strong>
+    <span id="syncNote" class="quiet" role="status"></span>
+    <button id="live" class="switch" role="switch" aria-checked="false"><i></i>Live</button>
+    <button id="sync">Sync now</button>
+    <button id="receiptBtn">Receipt</button>
+    <button id="aboutBtn">Settings</button>
+  </nav>
+  <header class="meter">
+    <button class="back" hidden></button>
+    <p id="lead">Reading your logs…</p>
+    <h1 id="odo" role="img" aria-label="Loading"></h1>
+    <p class="rate"><b id="rate">$0</b> an hour<span id="rateNote"></span></p>
+  </header>
+  <section id="lanes" aria-label="Sessions running now"></section>
+</div>
+
+<div class="controls" id="controls">
+  <button class="back" hidden></button>
+  <div class="seg" id="ranges" role="group" aria-label="Date range"></div>
+  <div class="chips" id="tools" role="group" aria-label="Tools"></div>
+  <div class="seg" id="measure" role="group" aria-label="Measure"></div>
+</div>
+
+<main id="main">
+  <section>
+    <div class="head">
+      <h2 id="growthTitle">Growth</h2>
+      <div class="seg" id="group" role="group" aria-label="Split by"></div>
+      <div class="seg" id="view" role="group" aria-label="View"></div>
+      <button id="replay">Replay my history</button>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="plot"><svg id="growth" tabindex="0" role="img" aria-label="Usage over time. Use the arrow keys to read values."></svg></div>
+    <p class="quiet">Drag across the chart to zoom into those dates.</p>
+  </section>
+
+  <section>
+    <div class="head"><h2 id="reignTitle">Models</h2></div>
+    <p class="sub">Each model's share of your weekly spend. Solid weeks are the ones it led.</p>
+    <div id="reign" class="reign"></div>
+  </section>
+
+  <section id="effortBox" hidden>
+    <div class="head"><h2 id="effortTitle">Reasoning levels</h2><select id="effortModel" aria-label="Model"></select></div>
+    <p class="sub">Averages from your own work. Each level did different jobs, so treat it as a guide, not a fair race.</p>
+    <div class="scroll"><table id="efforts"></table></div>
+  </section>
+
+  <section class="two">
+    <div>
+      <div class="head"><h2 id="payTitle">Is the subscription worth it?</h2></div>
+      <div id="pay"></div>
+    </div>
+    <div>
+      <div class="head"><h2 id="whatTitle">What if one model had done it all?</h2></div>
+      <label class="field">Reprice everything as <select id="what"></select></label>
+      <div id="whatOut" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Personal records</h2></div>
+    <div id="records" class="records"></div>
+  </section>
+
+  <section class="two">
+    <div>
+      <div class="head"><h2 id="rhythmTitle">When you work</h2></div>
+      <div id="rhythm"></div>
+    </div>
+    <div>
+      <div class="head"><h2 id="cacheTitle">Where the money goes</h2></div>
+      <div id="split"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head">
+      <h2>Everything, line by line</h2>
+      <div class="seg" id="tab" role="group" aria-label="Table"></div>
+      <input id="find" type="search" placeholder="Search" aria-label="Search the table">
+    </div>
+    <div class="scroll"><table id="table"></table></div>
+    <button id="more" hidden>Show more</button>
+  </section>
+</main>
+
+<div id="tip" class="tip" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<dialog id="receipt" aria-label="Receipt"><canvas id="paper"></canvas>
+  <div class="row"><button id="savePng">Save image</button><button data-close>Close</button></div></dialog>
+<dialog id="about" aria-label="Settings"><div id="aboutBody"></div><div class="row"><button data-close>Close</button></div></dialog>
+<script src="/draw.js"></script>
+<script src="/road.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

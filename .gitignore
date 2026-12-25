@@ -1,0 +1,11 @@
+# Your usage history, settings and logs. Never commit these.
+data/
+
+__pycache__/
+*.pyc
+*.tmp
+.claude/
+.vscode/
+.idea/
+meterhead-receipt*.png
+docs/page-preview.html
